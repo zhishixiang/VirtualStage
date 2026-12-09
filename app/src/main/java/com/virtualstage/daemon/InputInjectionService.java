@@ -13,6 +13,7 @@ import com.virtualstage.model.StageConstants;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Method;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -33,6 +34,8 @@ final class InputInjectionService {
     private final boolean injectHasTargetUid;
     private final Method setDisplayIdMethod;
     private final String backendName;
+    private final int physicalTouchDeviceId;
+    private volatile boolean useTouchDeviceFallback = false;
 
     InputInjectionService(VirtualDisplayPool pool, AtomicBoolean running) {
         this.pool = pool;
@@ -121,7 +124,28 @@ final class InputInjectionService {
         this.injectInputEventMethod = inject;
         this.injectHasTargetUid = hasTargetUid;
         this.backendName = backend;
-        Log.i(TAG, "InputInjectionService backend=" + backendName + " setDisplayId=" + (setDisplayIdMethod != null));
+        this.physicalTouchDeviceId = resolvePhysicalTouchDeviceId();
+        Log.i(TAG, "InputInjectionService backend=" + backendName
+                + " setDisplayId=" + (setDisplayIdMethod != null)
+                + " touchDevId=" + physicalTouchDeviceId);
+    }
+
+    private static int resolvePhysicalTouchDeviceId() {
+        try {
+            int[] ids = InputDevice.getDeviceIds();
+            if (ids != null) {
+                for (int id : ids) {
+                    if (id <= 0) continue;
+                    InputDevice dev = InputDevice.getDevice(id);
+                    if (dev == null || dev.isVirtual()) continue;
+                    if ((dev.getSources() & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN) {
+                        return id;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return 0;
     }
 
     boolean isReady() {
@@ -135,34 +159,63 @@ final class InputInjectionService {
     boolean injectTap(int displayId, float x, float y) {
         VirtualDisplayPool.StageSlot slot = activeSlot(displayId);
         if (slot == null || !isReady()) return false;
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
+        float startX = x + (rng.nextFloat() - 0.5f) * 3.0f;
+        float startY = y + (rng.nextFloat() - 0.5f) * 3.0f;
         PointerTracker tracker = new PointerTracker();
         long downAt = SystemClock.uptimeMillis();
-        PointerTracker.TouchFrame down = tracker.apply('D', 0, x, y, downAt);
+        PointerTracker.TouchFrame down = tracker.apply('D', 0, startX, startY, downAt);
         if (down == null || !injectTouchFrame(slot, down)) return false;
+
+        long holdMs = 55L + rng.nextInt(61); // 55..115 ms natural finger contact duration
+        long midMs = holdMs / 2L;
         try {
-            Thread.sleep(15L);
+            Thread.sleep(midMs);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        // Real touch panels typically emit a tiny finger-settle MOVE before UP.
+        float midX = startX + (rng.nextFloat() - 0.5f) * 1.4f;
+        float midY = startY + (rng.nextFloat() - 0.5f) * 1.4f;
+        PointerTracker.TouchFrame move = tracker.apply('M', 0, midX, midY, SystemClock.uptimeMillis());
+        if (move != null) {
+            injectTouchFrame(slot, move);
+        }
+        try {
+            Thread.sleep(Math.max(15L, holdMs - midMs));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
         long upAt = SystemClock.uptimeMillis();
-        if (upAt <= downAt) upAt = downAt + 15L;
-        PointerTracker.TouchFrame up = tracker.apply('U', 0, x, y, upAt);
+        if (upAt <= downAt) upAt = downAt + holdMs;
+        float endX = midX + (rng.nextFloat() - 0.5f) * 1.0f;
+        float endY = midY + (rng.nextFloat() - 0.5f) * 1.0f;
+        PointerTracker.TouchFrame up = tracker.apply('U', 0, endX, endY, upAt);
         return up != null && injectTouchFrame(slot, up);
     }
 
     boolean injectKey(int displayId, int keyCode) {
         VirtualDisplayPool.StageSlot slot = activeSlot(displayId);
         if (slot == null || !isReady() || keyCode <= 0) return false;
-        long now = SystemClock.uptimeMillis();
+        long downAt = SystemClock.uptimeMillis();
         KeyEvent down = new KeyEvent(
-                now, now, KeyEvent.ACTION_DOWN, keyCode, 0, 0,
+                downAt, downAt, KeyEvent.ACTION_DOWN, keyCode, 0, 0,
                 KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD
         );
+        if (!injectEventOnDisplay(down, displayId)) return false;
+        long holdMs = 25L + ThreadLocalRandom.current().nextInt(41);
+        try {
+            Thread.sleep(holdMs);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        long upAt = SystemClock.uptimeMillis();
+        if (upAt <= downAt) upAt = downAt + holdMs;
         KeyEvent up = new KeyEvent(
-                now, now, KeyEvent.ACTION_UP, keyCode, 0, 0,
+                downAt, upAt, KeyEvent.ACTION_UP, keyCode, 0, 0,
                 KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD
         );
-        return injectEventOnDisplay(down, displayId) && injectEventOnDisplay(up, displayId);
+        return injectEventOnDisplay(up, displayId);
     }
 
     void handleInputStream(String cmdLine, InputStream rawIn) throws IOException {
@@ -229,7 +282,7 @@ final class InputInjectionService {
         int count = frame.pointerCount;
         MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[count];
         MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[count];
-        float pressure = frame.isUpOrCancel ? 0f : 1f;
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
 
         for (int i = 0; i < count; i++) {
             MotionEvent.PointerProperties p = new MotionEvent.PointerProperties();
@@ -240,11 +293,48 @@ final class InputInjectionService {
             MotionEvent.PointerCoords c = new MotionEvent.PointerCoords();
             c.x = clamp(frame.xs[i], 0f, maxX);
             c.y = clamp(frame.ys[i], 0f, maxY);
-            c.pressure = pressure;
-            c.size = 1f;
+            if (frame.isUpOrCancel) {
+                c.pressure = 0f;
+                c.size = 0f;
+                c.touchMajor = 0f;
+                c.touchMinor = 0f;
+                c.toolMajor = 0f;
+                c.toolMinor = 0f;
+                c.orientation = 0f;
+            } else {
+                float major = 22f + rng.nextFloat() * 18f; // 22..40 px realistic fingertip pad
+                float minor = major * (0.72f + rng.nextFloat() * 0.22f);
+                c.pressure = 0.28f + rng.nextFloat() * 0.34f; // 0.28..0.62
+                c.size = 0.045f + rng.nextFloat() * 0.045f;   // 0.045..0.090
+                c.touchMajor = major;
+                c.touchMinor = minor;
+                c.toolMajor = major;
+                c.toolMinor = minor;
+                c.orientation = (rng.nextFloat() - 0.5f) * 0.5f;
+            }
             coords[i] = c;
         }
 
+        int devId = (!useTouchDeviceFallback && physicalTouchDeviceId > 0) ? physicalTouchDeviceId : 0;
+        if (obtainAndInjectTouch(slot.displayId, frame, count, props, coords, devId)) {
+            return true;
+        }
+        if (devId != 0) {
+            useTouchDeviceFallback = true;
+            Log.w(TAG, "injectTouchFrame fell back from touchDevId=" + devId + " to 0 on D#" + slot.displayId);
+            return obtainAndInjectTouch(slot.displayId, frame, count, props, coords, 0);
+        }
+        return false;
+    }
+
+    private boolean obtainAndInjectTouch(
+            int displayId,
+            PointerTracker.TouchFrame frame,
+            int count,
+            MotionEvent.PointerProperties[] props,
+            MotionEvent.PointerCoords[] coords,
+            int deviceId
+    ) {
         MotionEvent event = MotionEvent.obtain(
                 frame.downTimeMs,
                 frame.eventTimeMs,
@@ -256,14 +346,14 @@ final class InputInjectionService {
                 0,
                 1f,
                 1f,
-                0,
+                deviceId,
                 0,
                 InputDevice.SOURCE_TOUCHSCREEN,
                 0
         );
         if (event == null) return false;
         try {
-            return injectEventOnDisplay(event, slot.displayId);
+            return injectEventOnDisplay(event, displayId);
         } finally {
             event.recycle();
         }
