@@ -411,11 +411,23 @@ public final class StageDaemon {
                     int id = displayPool.ensureVirtualDisplayForConfig(cfg, taskQuery);
                     return buildStatusJson().put("vdId", id).toString();
                 }
-                case "RELEASE_VD":
+                case "CREATE_VD": {
+                    StageConfig cfg = readConfig();
+                    int id = displayPool.createVirtualDisplayForConfig(cfg, taskQuery);
+                    syncWakeLock();
+                    return buildStatusJson().put("vdId", id).toString();
+                }
+                case "RELEASE_VD": {
+                    if (parts.length >= 2) {
+                        int did = Integer.parseInt(parts[1]);
+                        releaseSingleDisplay(did, "released");
+                        return buildStatusJson().put("releasedVdId", did).toString();
+                    }
                     unstageAllTasks("released");
                     displayPool.releaseAll();
                     releaseWakeLock();
                     return buildStatusJson().toString();
+                }
                 case "STAGE_TOP": {
                     int id = stageTopTaskOnDisplay0();
                     return buildStatusJson().put("stagedTaskId", id).toString();
@@ -620,6 +632,28 @@ public final class StageDaemon {
         reconcileResourceAndMuteState(readConfig(), readDeviceBatteryInfo(), false, "unstaged");
         syncWakeLock();
         Log.i(TAG, "Unstaged task #" + taskId + " -> D#0 (animated=" + animatedReturn + ")");
+    }
+
+    private void releaseSingleDisplay(int displayId, String reason) {
+        VirtualDisplayPool.StageSlot slot = displayPool.findSlotByDisplayId(displayId);
+        if (slot == null) {
+            return;
+        }
+        try {
+            List<TaskSummary> staged = queryTasksOnDisplay(displayId);
+            for (TaskSummary t : staged) {
+                try {
+                    moveRootTaskMethod.invoke(atm, t.taskId, 0);
+                } catch (Throwable tr) {
+                    Log.w(TAG, "Failed to move task #" + t.taskId + " back: " + tr.getMessage());
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "releaseSingleDisplay err on D#" + displayId + ": " + t.getMessage());
+        }
+        displayPool.releaseSlotIfPresent(displayId);
+        reconcileResourceAndMuteState(readConfig(), readDeviceBatteryInfo(), false, reason);
+        syncWakeLock();
     }
 
     private void unstageAllTasks(String reason) {

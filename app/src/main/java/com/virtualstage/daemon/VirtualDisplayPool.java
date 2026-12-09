@@ -36,6 +36,7 @@ final class VirtualDisplayPool {
     private static final String TAG = StageConstants.DAEMON_TAG;
     private static final long STAGING_GRACE_MS = 3000L;
     static final long EMPTY_REAP_GRACE_MS = 1000L;
+    static final int MAX_SLOTS = 6;
 
     private final DisplayManager displayManager;
     private final PowerManager powerManager;
@@ -79,6 +80,18 @@ final class VirtualDisplayPool {
         int[] mainSpec = cfg.getMatchMainDisplay() ? queryMainDisplaySpec() : null;
         int[] spec = resolveSlotSpec(cfg, mainSpec, null);
         return ensureVirtualDisplay(spec[0], spec[1], spec[2], query);
+    }
+
+    int createVirtualDisplayForConfig(StageConfig cfg, TaskQuery query) {
+        reapDeadSlots(query);
+        int[] mainSpec = cfg.getMatchMainDisplay() ? queryMainDisplaySpec() : null;
+        int[] spec = resolveSlotSpec(cfg, mainSpec, null);
+        synchronized (vdLock) {
+            if (slots.size() >= MAX_SLOTS) {
+                throw new IllegalStateException("virtual display limit reached (max=" + MAX_SLOTS + ")");
+            }
+            return createSlotLocked(spec[0], spec[1], spec[2]).displayId;
+        }
     }
 
     int ensureVirtualDisplay(int w, int h, int dpi, TaskQuery query) {
