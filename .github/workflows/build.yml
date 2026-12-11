@@ -56,6 +56,18 @@ jobs:
       - name: Unit tests and Lint
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug
 
+      - name: Diagnose failures (temporary)
+        if: failure()
+        run: |
+          for f in $(grep -l "<failure\|<error" app/build/test-results/testDebugUnitTest/*.xml 2>/dev/null | head -5); do
+            msg=$(grep -m1 -A6 "<failure\|<error" "$f" | head -8 | sed 's/%/%25/g' | tr '\n' '|' )
+            echo "::error title=TEST $(basename $f)::$msg"
+          done
+          if [ -f app/build/reports/lint-results-debug.txt ]; then
+            msg=$(head -c 1800 app/build/reports/lint-results-debug.txt | sed 's/%/%25/g' | tr '\n' '|')
+            echo "::error title=LINT::$msg"
+          fi
+          echo "::error title=ls::$(ls app/build/reports app/build/test-results 2>&1 | tr '\n' ' ')"
       - name: Configure release signing
         if: env.RELEASE_KEYSTORE_BASE64 != ''
         run: |
