@@ -77,6 +77,7 @@ public final class StageDaemon {
     private final StageSafetyPolicy safetyPolicy = new StageSafetyPolicy();
     private final Map<String, Integer> uidCache = new HashMap<>();
     private final VirtualDisplayPool.TaskQuery taskQuery = this::queryTasksOnDisplay;
+    private final FrameRateLimiter frameLimiter = new FrameRateLimiter(this::computeFpsLimits);
 
     private volatile LocalServerSocket serverSocket;
     private PowerManager.WakeLock wakeLock;
@@ -137,6 +138,7 @@ public final class StageDaemon {
 
         StageDaemon daemon = new StageDaemon(ctx);
         daemon.startWatchdog();
+        daemon.frameLimiter.start();
         daemon.serveLoop();
     }
 
@@ -341,6 +343,7 @@ public final class StageDaemon {
         } finally {
             closeServerQuietly(server);
             clientPool.shutdownNow();
+            frameLimiter.stop();
             releaseWakeLock();
             displayPool.shutdown();
         }
@@ -881,6 +884,31 @@ public final class StageDaemon {
             for (TaskSummary t : queryTasksOnDisplay(slot.displayId)) {
                 int uid = resolveUid(t.packageName, t.userId);
                 out.add(new StagedAudioMuteManager.TaskUidInfo(t.taskId, uid, t.packageName));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * uid -> fps cap for apps currently staged on a virtual display. Uids that also
+     * have a task on Display 0 (shared-uid apps) or are system uids are never capped,
+     * because the override is per-uid and would throttle the foreground screen too.
+     */
+    private Map<Integer, Integer> computeFpsLimits() throws Exception {
+        Map<Integer, Integer> out = new HashMap<>();
+        StageConfig cfg = readConfig();
+        Set<Integer> d0Uids = new HashSet<>();
+        for (TaskSummary t : queryTasksOnDisplay(0)) {
+            d0Uids.add(resolveUid(t.packageName, t.userId));
+        }
+        for (VirtualDisplayPool.StageSlot slot : displayPool.snapshotSlots()) {
+            for (TaskSummary t : queryTasksOnDisplay(slot.displayId)) {
+                int uid = resolveUid(t.packageName, t.userId);
+                if (uid < 10000 || uid == cachedAppUid || d0Uids.contains(uid)) continue;
+                int fps = cfg.resolveConfigForPackage(t.packageName).getVirtualFpsLimit();
+                if (fps <= 0) continue;
+                Integer prev = out.get(uid);
+                out.put(uid, prev == null ? fps : Math.min(prev, fps));
             }
         }
         return out;

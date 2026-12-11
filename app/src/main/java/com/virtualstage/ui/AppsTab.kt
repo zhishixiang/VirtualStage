@@ -505,6 +505,7 @@ private fun AppPolicyDialog(
     var autoStageOverride by remember(app.packageName) { mutableStateOf(initialPolicy.autoStageOnLeaveOverride) }
     var enableAutoStageOnSave by remember(app.packageName) { mutableStateOf(true) }
     var matchMainOverride by remember(app.packageName) { mutableStateOf(initialPolicy.matchMainDisplayOverride) }
+    var fpsOverride by remember(app.packageName) { mutableStateOf(initialPolicy.fpsLimitOverride) }
     var widthText by remember(app.packageName) {
         mutableStateOf((initialPolicy.virtualWidth ?: globalConfig.virtualWidth).toString())
     }
@@ -540,6 +541,35 @@ private fun AppPolicyDialog(
                     onChange = { muteOverride = it }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.fps_limit_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = fpsOverride == null,
+                            onClick = { fpsOverride = null },
+                            label = { Text(stringResource(R.string.policy_follow_global)) }
+                        )
+                        FPS_LIMIT_OPTIONS.forEach { fps ->
+                            FilterChip(
+                                selected = fpsOverride == fps,
+                                onClick = { fpsOverride = fps },
+                                label = {
+                                    Text(
+                                        if (fps == 0) stringResource(R.string.fps_limit_off)
+                                        else stringResource(R.string.fps_limit_value, fps)
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 PolicyTriStateRow(
                     title = stringResource(R.string.policy_autostage_label),
                     value = autoStageOverride,
@@ -681,7 +711,8 @@ private fun AppPolicyDialog(
                             matchMainDisplayOverride = matchMainOverride,
                             virtualWidth = w,
                             virtualHeight = h,
-                            virtualDpi = d
+                            virtualDpi = d,
+                            fpsLimitOverride = fpsOverride
                         )
                         val enableFlag = if (!isAutoStageEnabled && autoStageOverride == true && enableAutoStageOnSave) {
                             true

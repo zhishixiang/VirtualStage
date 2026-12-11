@@ -97,6 +97,8 @@ private data class VdPreset(
     val labelRes: Int
 )
 
+internal val FPS_LIMIT_OPTIONS = listOf(5, 8, 15, 30, 0)
+
 private val VD_PRESETS = listOf(
     VdPreset(720, 1280, 320, R.string.vd_preset_compact),
     VdPreset(1080, 2400, 420, R.string.vd_preset_phone_hd),
@@ -698,7 +700,34 @@ private fun VirtualDisplayCard(
                     }
                 )
             }
-            if (!config.matchMainDisplay && config.virtualDpi != mainDpi) {
+            Text(
+                text = stringResource(R.string.fps_limit_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            Text(
+                text = stringResource(R.string.fps_limit_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FPS_LIMIT_OPTIONS.forEach { fps ->
+                    FilterChip(
+                        selected = config.virtualFpsLimit == fps,
+                        onClick = { onChange(config.copy(virtualFpsLimit = fps)) },
+                        label = {
+                            Text(
+                                if (fps == 0) stringResource(R.string.fps_limit_off)
+                                else stringResource(R.string.fps_limit_value, fps)
+                            )
+                        }
+                    )
+                }
+            }            if (!config.matchMainDisplay && config.virtualDpi != mainDpi) {
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
                     shape = RoundedCornerShape(12.dp)

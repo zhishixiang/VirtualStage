@@ -111,6 +111,10 @@
     <string name="rules_section_vd">Virtual Display Size &amp; Density</string>
     <string name="rule_vd_desc_native">Matching main screen (%1$d×%2$d · %3$d DPI, auto orientation). Applies to new virtual displays.</string>
     <string name="rule_vd_desc_fixed">Fixed size (%1$d×%2$d · %3$d DPI, auto orientation). Applies to new virtual displays.</string>
+    <string name="fps_limit_title">Background frame rate cap</string>
+    <string name="fps_limit_desc">Caps how fast staged apps render on virtual displays to save power. Does not affect the main screen. Applies live.</string>
+    <string name="fps_limit_off">Unlimited</string>
+    <string name="fps_limit_value">%1$d fps</string>
     <string name="vd_preset_native">Match Main Screen (Default)</string>
     <string name="vd_preset_compact">720×1280 · Eco</string>
     <string name="vd_preset_phone_hd">1080×2400 · Phone HD</string>

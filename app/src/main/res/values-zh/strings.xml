@@ -109,6 +109,10 @@
     <string name="rule_battery_off">已关闭保护（0%）</string>
 
     <string name="rules_section_vd">虚拟屏画质与尺寸</string>
+    <string name="fps_limit_title">后台帧率上限</string>
+    <string name="fps_limit_desc">限制虚拟屏上后台应用的渲染帧率以省电，不影响主屏，实时生效。</string>
+    <string name="fps_limit_off">不限制</string>
+    <string name="fps_limit_value">%1$d fps</string>
     <string name="rule_vd_desc_native">跟随主屏原生（%1$d×%2$d · %3$d DPI，自动横竖屏），新建虚拟屏时生效。</string>
     <string name="rule_vd_desc_fixed">固定尺寸（%1$d×%2$d · %3$d DPI，自动横竖屏），新建虚拟屏时生效。</string>
     <string name="vd_preset_native">跟随主屏原生（默认）</string>

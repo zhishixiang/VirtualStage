@@ -42,7 +42,8 @@ data class AppStagePolicy(
     val matchMainDisplayOverride: Boolean? = null,
     val virtualWidth: Int? = null,
     val virtualHeight: Int? = null,
-    val virtualDpi: Int? = null
+    val virtualDpi: Int? = null,
+    val fpsLimitOverride: Int? = null
 ) {
     fun isDefault(): Boolean =
         muteOverride == null &&
@@ -50,7 +51,8 @@ data class AppStagePolicy(
             matchMainDisplayOverride == null &&
             virtualWidth == null &&
             virtualHeight == null &&
-            virtualDpi == null
+            virtualDpi == null &&
+            fpsLimitOverride == null
 
     fun toJson(): JSONObject = JSONObject().apply {
         muteOverride?.let { put("muteOverride", it) }
@@ -59,6 +61,7 @@ data class AppStagePolicy(
         virtualWidth?.let { put("virtualWidth", it) }
         virtualHeight?.let { put("virtualHeight", it) }
         virtualDpi?.let { put("virtualDpi", it) }
+        fpsLimitOverride?.let { put("fpsLimitOverride", it) }
     }
 
     companion object {
@@ -91,13 +94,17 @@ data class AppStagePolicy(
                 obj.optInt("virtualDpi", 320)
                     .coerceIn(StageConfig.MIN_VIRTUAL_DPI, StageConfig.MAX_VIRTUAL_DPI)
             } else null
+            val fps = if (obj.has("fpsLimitOverride") && !obj.isNull("fpsLimitOverride")) {
+                StageConfig.sanitizeFpsLimit(obj.optInt("fpsLimitOverride", 0))
+            } else null
             return AppStagePolicy(
                 muteOverride = mute,
                 autoStageOnLeaveOverride = autoStage,
                 matchMainDisplayOverride = matchMain,
                 virtualWidth = width,
                 virtualHeight = height,
-                virtualDpi = dpi
+                virtualDpi = dpi,
+                fpsLimitOverride = fps
             )
         }
     }
@@ -121,6 +128,7 @@ data class StageConfig(
     val virtualWidth: Int = 720,
     val virtualHeight: Int = 1280,
     val virtualDpi: Int = 320,
+    val virtualFpsLimit: Int = DEFAULT_FPS_LIMIT,
     val perAppPolicies: Map<String, AppStagePolicy> = emptyMap()
 ) {
     fun resolveConfigForPackage(pkg: String?): StageConfig {
@@ -133,7 +141,8 @@ data class StageConfig(
             matchMainDisplay = policy.matchMainDisplayOverride ?: matchMainDisplay,
             virtualWidth = policy.virtualWidth ?: virtualWidth,
             virtualHeight = policy.virtualHeight ?: virtualHeight,
-            virtualDpi = policy.virtualDpi ?: virtualDpi
+            virtualDpi = policy.virtualDpi ?: virtualDpi,
+            virtualFpsLimit = policy.fpsLimitOverride ?: virtualFpsLimit
         )
     }
 
@@ -155,6 +164,7 @@ data class StageConfig(
         put("virtualWidth", virtualWidth)
         put("virtualHeight", virtualHeight)
         put("virtualDpi", virtualDpi)
+        put("virtualFpsLimit", virtualFpsLimit)
         if (perAppPolicies.isNotEmpty()) {
             val policiesObj = JSONObject()
             perAppPolicies.toSortedMap().forEach { (pkg, policy) ->
@@ -177,6 +187,12 @@ data class StageConfig(
         const val MAX_VIRTUAL_DPI = 640
         const val MIN_BATTERY_TEMP_C = 35
         const val MAX_BATTERY_TEMP_C = 60
+        const val DEFAULT_FPS_LIMIT = 8
+        const val MAX_FPS_LIMIT = 60
+
+        // 0 = unlimited; otherwise clamp to [2, MAX_FPS_LIMIT]
+        fun sanitizeFpsLimit(value: Int): Int =
+            if (value <= 0) 0 else value.coerceIn(2, MAX_FPS_LIMIT)
 
         fun sanitizeDimension(value: Int, min: Int, max: Int): Int =
             value.coerceIn(min, max) and 1.inv()
@@ -228,6 +244,7 @@ data class StageConfig(
                     virtualWidth = sanitizeDimension(obj.optInt("virtualWidth", 720), MIN_VIRTUAL_WIDTH, MAX_VIRTUAL_WIDTH),
                     virtualHeight = sanitizeDimension(obj.optInt("virtualHeight", 1280), MIN_VIRTUAL_HEIGHT, MAX_VIRTUAL_HEIGHT),
                     virtualDpi = obj.optInt("virtualDpi", 320).coerceIn(MIN_VIRTUAL_DPI, MAX_VIRTUAL_DPI),
+                    virtualFpsLimit = sanitizeFpsLimit(obj.optInt("virtualFpsLimit", DEFAULT_FPS_LIMIT)),
                     perAppPolicies = policies
                 )
             } catch (_: Throwable) {
