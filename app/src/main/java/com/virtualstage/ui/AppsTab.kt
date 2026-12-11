@@ -569,7 +569,8 @@ private fun AppPolicyDialog(
                             )
                         }
                     }
-                }                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 PolicyTriStateRow(
                     title = stringResource(R.string.policy_autostage_label),
                     value = autoStageOverride,

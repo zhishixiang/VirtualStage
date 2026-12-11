@@ -727,7 +727,8 @@ private fun VirtualDisplayCard(
                         }
                     )
                 }
-            }            if (!config.matchMainDisplay && config.virtualDpi != mainDpi) {
+            }
+            if (!config.matchMainDisplay && config.virtualDpi != mainDpi) {
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
                     shape = RoundedCornerShape(12.dp)
