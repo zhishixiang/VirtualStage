@@ -54,11 +54,13 @@ jobs:
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 
       - name: Unit tests and Lint
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug
+        run: set -o pipefail; ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug 2>&1 | tee /tmp/g.log
 
       - name: Diagnose failures (temporary)
         if: failure()
         run: |
+          msg=$(grep -E -m6 -A2 '^e: |error:|What went wrong|FAILED' /tmp/g.log | cut -c1-300 | sed 's/%/%25/g' | tr '\n' '|')
+          echo "::error title=GRADLE::$msg"
           for f in $(grep -l "<failure\|<error" app/build/test-results/testDebugUnitTest/*.xml 2>/dev/null | head -5); do
             msg=$(grep -m1 -A6 "<failure\|<error" "$f" | head -8 | sed 's/%/%25/g' | tr '\n' '|' )
             echo "::error title=TEST $(basename $f)::$msg"
